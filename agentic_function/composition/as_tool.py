@@ -1,8 +1,4 @@
-"""Convert an ``AgenticFunction`` into a tool schema for OpenAI / Anthropic.
-
-This is the bridge that lets Agentic Functions be used **as tools inside a
-general-purpose Agent** — the best of both worlds.
-"""
+"""Convert an ``AgenticFunction`` into a tool schema for OpenAI / Anthropic."""
 from __future__ import annotations
 
 import inspect

@@ -1,13 +1,13 @@
-"""Example 5 — Composition: an Agentic Function that calls other Agentic Functions.
+"""Example 5 — Compose agentic functions and export one as an OpenAI tool.
 
-This is the killer feature: each piece is a typed, testable, composable
-function — and you can wire them together however you want.
+Run:  python examples/05_composition.py
 """
 from __future__ import annotations
 
+from typing import Any
+
 from agentic_function import AgenticResult, agentic_function, set_default_backend
 from agentic_function.backends.mock_backend import MockBackend
-from agentic_function.testing import mock_llm
 
 
 def main() -> None:
@@ -24,7 +24,6 @@ def main() -> None:
     def make_summary(text: str, topic: str, tone: str) -> AgenticResult:
         """Summarise ``text`` guided by the extracted ``topic`` and ``tone``."""
 
-    # A small dispatcher: route based on which schema's name is in play.
     def route(req: dict) -> Any:
         schema_name = req["output_schema"].model_class.__name__
         if "extract_topic" in schema_name:
@@ -39,20 +38,18 @@ def main() -> None:
 
     article = "OpenAI today announced GPT-5..."
 
-    # ---- Composition #1: manual orchestration ----
     t = extract_topic(article)
     s = make_summary(article, t.topic, t.tone)
-    print("--- composition #1 ---")
+    print("--- composition ---")
     print(f"topic    : {t.topic}")
     print(f"summary  : {s.summary}")
     print(f"tags     : {s.tags}")
 
-    # ---- Composition #2: expose as OpenAI tool for any agent framework ----
     from agentic_function import as_openai_tool
-    tool = as_openai_tool(make_summary)
-    print("\n--- composition #2 ---")
-    print("OpenAI tool schema:")
     import json
+
+    tool = as_openai_tool(make_summary)
+    print("\n--- OpenAI tool schema ---")
     print(json.dumps(tool, indent=2))
 
 

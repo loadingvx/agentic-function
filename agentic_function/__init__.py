@@ -72,7 +72,6 @@ from .runtime import (
     global_config,
     trace,
     get_current_trace,
-    # 0.5 additions — observability + debug + quant
     Budget,
     BudgetTracker,
     BudgetExceededError,

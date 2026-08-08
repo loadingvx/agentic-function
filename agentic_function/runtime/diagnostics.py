@@ -1,19 +1,17 @@
-"""Post-mortem diagnostics for a single agentic-function call.
+"""Diagnostics helpers for a single agentic-function call.
 
-When something fails (or is just slow), these helpers turn a ``CallMetrics``
-object into a human-readable summary that tells you:
+Turn a ``CallMetrics`` (or raised error) into a readable summary:
 
-* what happened (success, cache hit, retry, validation error)
-* where time was spent (per-phase breakdown of ``latency_ms``)
-* what the LLM saw (the request messages, truncated)
-* what the LLM said (the raw response, truncated)
-* what we tried to coerce it into (the schema hash + field names)
+* outcome (success, cache hit, retry, validation error)
+* per-phase timing from ``latency_ms``
+* truncated request / response payloads
+* schema hash and field names
 
-This is the framework's **debug ergonomics surface** — used by:
+Typical use:
 
-* ad-hoc REPL sessions: ``diagnose(result)`` returns a printable string
-* unit tests: ``explain_failure(exc)`` returns structured info for assertions
-* CLI tools: ``snapshot(result)`` returns a JSON-safe dict for log shipping
+* REPL: ``diagnose(result)``
+* tests: ``explain_failure(exc)``
+* logging: ``snapshot(result)`` as a JSON-safe dict
 """
 from __future__ import annotations
 

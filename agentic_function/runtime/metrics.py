@@ -149,8 +149,7 @@ class CallMetrics:
     error_category: str | None = None
     attempt_errors: list[AttemptError] = field(default_factory=list)
 
-    # New in 0.5 — first-class backend identity. Older code paths populated
-    # ``extra`` with these, but the public API now has stable field names.
+    # Backend identity (older paths may still stash these in ``extra``).
     backend: str = ""                     # "openai" / "anthropic" / "minimax" / "mock"
     model: str = ""
     finish_reason: str | None = None
