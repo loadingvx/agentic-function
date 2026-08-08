@@ -211,6 +211,9 @@ def isolate_execution(
         aggregator = Aggregator()
     install_default_aggregator(aggregator)
 
+    if budget_tracker is not None:
+        install_budget_tracker(budget_tracker)
+
     ctx_out = {
         "executor": fresh_executor or saved["executor"],
         "cache": get_cache(),

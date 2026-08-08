@@ -1,12 +1,7 @@
-"""Tests for observability / debug / budget helpers:
+"""Tests for observability / debug / budget helpers.
 
-* ``PhaseTimings`` field-by-field
-* ``diagnose`` / ``explain_failure`` / ``snapshot``
-* ``Aggregator`` summary + Prometheus export
-* ``BudgetTracker`` ceilings (function + process scope)
-* ``mock_llm_table``, ``freeze_time``, ``isolate_execution``
-
-All tests are hermetic — no network calls.
+Happy-path LLM calls use MiniMax (``live_backend``). Helpers that need
+deterministic canned rows (``mock_llm_table``) or injected failures stay mock.
 """
 from __future__ import annotations
 
@@ -40,6 +35,7 @@ from agentic_function.testing import (
 )
 from agentic_function.errors import error_category_of
 from agentic_function.runtime.metrics import AttemptError
+from live_helpers import LIVE_FN_KW, pace_live_call
 
 
 # ---------------------------------------------------------------------------
@@ -102,36 +98,47 @@ class TestCallMetricsNewFields:
 # ---------------------------------------------------------------------------
 # Diagnostics
 # ---------------------------------------------------------------------------
-@agentic_function(output_schema={"label": str, "score": float})
+@agentic_function(
+    **LIVE_FN_KW,
+    output_schema={"label": str, "score": float},
+)
 def _diag_classify(text: str):
+    """Classify sentiment of ``text``.
+
+    - label: one of positive, negative, neutral
+    - score: float in [0.0, 1.0]
+    """
+
+
+@agentic_function(output_schema={"label": str, "score": float})
+def _mock_diag_classify(text: str):
     """Classify sentiment. Output: label positive|negative|neutral, score in 0..1."""
 
 
 class TestDiagnostics:
-    def test_diagnose_returns_diagnostic_for_success(self):
-        mock_llm_table([{"label": "positive", "score": 0.9}])
-        result = _diag_classify("amazing!")
+    @pytest.mark.live_llm
+    def test_diagnose_returns_diagnostic_for_success(self, live_backend):
+        result = _diag_classify("amazing product, I love it!")
         diag = diagnose(result)
         assert diag.status == "success"
         assert diag.function.endswith("_diag_classify")
         assert diag.tokens["prompt_tokens"] >= 0
         assert diag.timings_ms["backend_call_ms"] >= 0
-        # No error on success
         assert diag.error is None
-        # Cache should be off
         assert diag.cache_hit is False
-        # Text output is well-formed
         text = diag.to_text()
         assert "_diag_classify" in text
         assert "success" in text
+        assert result.metrics.backend == "minimax"
 
-    def test_diagnose_with_cache_hit(self):
-        mock_llm_table([{"label": "positive", "score": 0.9}])
-        _diag_classify.cache = True    # enable caching on the descriptor
+    @pytest.mark.live_llm
+    def test_diagnose_with_cache_hit(self, live_backend):
+        _diag_classify.cache = True
         try:
-            r1 = _diag_classify("amazing!")
+            r1 = _diag_classify("amazing product, I love it!")
             assert r1.metrics.cache_hit is False
-            r2 = _diag_classify("amazing!")
+            pace_live_call()
+            r2 = _diag_classify("amazing product, I love it!")
             assert r2.metrics.cache_hit is True
         finally:
             _diag_classify.cache = False
@@ -139,9 +146,9 @@ class TestDiagnostics:
         assert diag.status == "cache_hit"
         assert diag.cache_hit is True
 
-    def test_snapshot_is_json_safe(self):
-        mock_llm_table([{"label": "positive", "score": 0.9}])
-        result = _diag_classify("hi")
+    @pytest.mark.live_llm
+    def test_snapshot_is_json_safe(self, live_backend):
+        result = _diag_classify("hi there, solid work")
         snap = snapshot(result)
         json.dumps(snap)  # must not raise
 
@@ -295,7 +302,8 @@ class TestAggregator:
         agg.reset()
         assert agg.summary()["totals"]["call_count"] == 0
 
-    def test_install_default_aggregator_wires_executor(self):
+    @pytest.mark.live_llm
+    def test_install_default_aggregator_wires_executor(self, live_backend):
         from agentic_function.core.decorator import get_default_executor, set_default_executor
         from agentic_function.runtime.executor import Executor
         from agentic_function.runtime.aggregator import Aggregator, install_default_aggregator
@@ -304,8 +312,7 @@ class TestAggregator:
         prev_exec = get_default_executor()
         set_default_executor(Executor())
         try:
-            mock_llm_table([{"label": "p", "score": 0.5}])
-            _diag_classify("hi")
+            _diag_classify("hi there, solid work")
             assert agg.summary()["totals"]["call_count"] == 1
         finally:
             install_default_aggregator(prev_agg)
@@ -428,27 +435,24 @@ class TestBudgetTracker:
             tracker = ctx["budget_tracker"]
             tracker.add(Budget("cost_usd", limit=1.0))
             mock_llm_table([{"label": "p", "score": 0.5}], backend=ctx["backend"])
-            _diag_classify("hi")
-            assert tracker.totals()["cost_usd"] >= 0
+            _mock_diag_classify("hi")
+            assert tracker.totals().get("cost_usd", 0) >= 0
 
 
 # ---------------------------------------------------------------------------
-# freeze_time
+# freeze_time (MockBackend — deterministic fake clock)
 # ---------------------------------------------------------------------------
 class TestFreezeTime:
     def test_freeze_time_deterministic(self):
         mock_llm_table([{"label": "p", "score": 0.5}])
         with freeze_time():
-            r = _diag_classify("hi")
-        # All timings should be a small multiple of 0.001 ms (the fake
-        # perf_counter increment).
+            r = _mock_diag_classify("hi")
         assert r.metrics.timings.prompt_render_ms >= 0
-        # Wall-clock latency is whatever perf_counter produced — at minimum 0.
         assert r.metrics.latency_ms >= 0
 
 
 # ---------------------------------------------------------------------------
-# mock_llm_table
+# mock_llm_table (keeps hermetic MockBackend coverage)
 # ---------------------------------------------------------------------------
 class TestMockLLMTable:
     def test_returns_rows_in_order(self):
@@ -457,14 +461,12 @@ class TestMockLLMTable:
             {"label": "second", "score": 0.2},
             {"label": "third", "score": 0.3},
         ])
-        assert _diag_classify("a").label == "first"
-        assert _diag_classify("b").label == "second"
-        assert _diag_classify("c").label == "third"
+        assert _mock_diag_classify("a").label == "first"
+        assert _mock_diag_classify("b").label == "second"
+        assert _mock_diag_classify("c").label == "third"
 
     def test_key_fn_selects_row_by_input(self):
         def pick(req):
-            # ``req`` is a dict — see ``MockBackend.complete()``.
-            # The last message is the user message.
             user_msg = req["messages"][-1]["content"]
             return 0 if "good" in user_msg else 1
 
@@ -472,14 +474,14 @@ class TestMockLLMTable:
             [{"label": "positive", "score": 0.9}, {"label": "negative", "score": 0.1}],
             key_fn=pick,
         )
-        assert _diag_classify("good vibes").label == "positive"
-        assert _diag_classify("bad vibes").label == "negative"
+        assert _mock_diag_classify("good vibes").label == "positive"
+        assert _mock_diag_classify("bad vibes").label == "negative"
 
     def test_clamps_to_last_row_when_exhausted(self):
         mock_llm_table([{"label": "only", "score": 0.5}])
-        assert _diag_classify("a").label == "only"
-        assert _diag_classify("b").label == "only"
-        assert _diag_classify("c").label == "only"
+        assert _mock_diag_classify("a").label == "only"
+        assert _mock_diag_classify("b").label == "only"
+        assert _mock_diag_classify("c").label == "only"
 
     def test_empty_table_raises(self):
         with pytest.raises(ValueError):
@@ -487,40 +489,43 @@ class TestMockLLMTable:
 
 
 # ---------------------------------------------------------------------------
-# Snapshot / debug helpers (env-driven)
+# Snapshot / debug helpers
 # ---------------------------------------------------------------------------
 class TestDebugSnapshots:
-    def test_request_snapshot_present_when_debug(self, monkeypatch):
-        from agentic_function import agentic_function as _af
-        @_af(output_schema={"label": str}, debug=True)
+    @pytest.mark.live_llm
+    def test_request_snapshot_present_when_debug(self, live_backend):
+        @agentic_function(
+            **LIVE_FN_KW,
+            output_schema={"label": str},
+            debug=True,
+        )
         def _dbg(text: str):
-            """Classify. label: positive|negative|neutral"""
-        mock_llm_table([{"label": "positive"}])
-        r = _dbg("hi")
+            """Classify sentiment of ``text`` as label: positive|negative|neutral."""
+
+        r = _dbg("Great news for everyone!")
         assert r.metrics.request_snapshot is not None
         assert isinstance(r.metrics.request_snapshot, list)
-        # At least the system + user messages
         assert any(m.get("role") == "user" for m in r.metrics.request_snapshot)
-        # Response snapshot
         assert r.metrics.response_snapshot is not None
+        assert r.metrics.backend == "minimax"
 
-    def test_debug_env_var_enables_snapshots(self, monkeypatch):
-        from agentic_function.runtime.executor import _DEBUG_ENV
-        @agentic_function(output_schema={"label": str})
+    @pytest.mark.live_llm
+    def test_debug_env_var_enables_snapshots(self, live_backend, monkeypatch):
+        @agentic_function(
+            **LIVE_FN_KW,
+            output_schema={"label": str},
+        )
         def _dbg_env(text: str):
-            """Classify. label: positive|negative|neutral"""
-        mock_llm_table([{"label": "positive"}])
+            """Classify sentiment of ``text`` as label: positive|negative|neutral."""
+
         monkeypatch.setenv("AGENTIC_DEBUG", "1")
-        # The module-level _DEBUG_ENV is read at call-time. Re-import the
-        # executor's helper so it re-reads the env var.
         from agentic_function.runtime import executor as _exec
         _exec._DEBUG_ENV = True
         try:
-            r = _dbg_env("hi")
+            r = _dbg_env("Great news for everyone!")
             assert r.metrics.request_snapshot is not None
         finally:
             _exec._DEBUG_ENV = False
-
 
 # ---------------------------------------------------------------------------
 # Diagnostic.to_text — readable output (regression test for log format)

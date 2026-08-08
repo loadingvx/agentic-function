@@ -77,6 +77,22 @@ def test_configure_rejects_credential_kwargs():
     assert global_config().default_model == before
 
 
+def test_configure_rejects_credential_keys_in_extra():
+    before_extra = dict(global_config().extra)
+    with pytest.raises(TypeError, match="credential"):
+        configure(extra={"api_key": FAKE_KEY})
+    with pytest.raises(TypeError, match="credential"):
+        configure(extra={"OPENAI_API_KEY": FAKE_KEY, "region": "us"})
+    # Config unchanged — no secret stashed on the singleton.
+    assert global_config().extra == before_extra
+    assert FAKE_KEY not in repr(global_config())
+
+
+def test_configure_rejects_non_mapping_extra():
+    with pytest.raises(TypeError, match="extra must be a mapping"):
+        configure(extra="api_key")  # type: ignore[arg-type]
+
+
 def test_configure_rejects_unknown_kwargs():
     with pytest.raises(TypeError, match="unexpected"):
         configure(not_a_real_field=123)

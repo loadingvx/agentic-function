@@ -12,6 +12,7 @@ through the shared config object or its debug logs.
 from __future__ import annotations
 
 import os
+from collections.abc import Mapping
 from dataclasses import dataclass, field, fields, replace
 from typing import Any
 
@@ -33,6 +34,13 @@ _FORBIDDEN_CONFIG_KEYS = frozenset({
     "access_token",
     "client_secret",
 })
+
+
+def _forbidden_keys(keys: Any) -> list[str]:
+    """Return sorted credential-like names present in ``keys`` (case-insensitive)."""
+    return sorted(
+        str(k) for k in keys if str(k).lower() in _FORBIDDEN_CONFIG_KEYS
+    )
 
 
 @dataclass
@@ -90,19 +98,35 @@ def configure(**kwargs: Any) -> GlobalConfig:
         from agentic_function import configure
         configure(default_model="gpt-4o", cache_enabled=True, max_retries=3)
 
-    Credential-like kwargs (``api_key``, ``openai_api_key``, …) are rejected.
-    Set keys on the backend or via environment variables instead.
+    Credential-like kwargs (``api_key``, ``openai_api_key``, …) are rejected,
+    including the same names nested under ``extra``. Set keys on the backend
+    or via environment variables instead.
     """
     global _global_config
     if not kwargs:
         return _global_config
 
-    bad = sorted(k for k in kwargs if k.lower() in _FORBIDDEN_CONFIG_KEYS)
+    bad = _forbidden_keys(kwargs)
     if bad:
         raise TypeError(
             "configure() refuses credential fields "
             f"{bad}; set API keys on the backend or via environment variables"
         )
+
+    if "extra" in kwargs:
+        extra = kwargs["extra"]
+        if not isinstance(extra, Mapping):
+            raise TypeError(
+                "configure() extra must be a mapping, "
+                f"got {type(extra).__name__}"
+            )
+        nested_bad = _forbidden_keys(extra)
+        if nested_bad:
+            raise TypeError(
+                "configure() refuses credential fields in extra "
+                f"{nested_bad}; set API keys on the backend or via "
+                "environment variables"
+            )
 
     known = {f.name for f in fields(GlobalConfig)}
     unknown = sorted(k for k in kwargs if k not in known)
