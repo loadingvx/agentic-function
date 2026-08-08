@@ -1,4 +1,8 @@
-"""End-to-end tests for the decorator and executor."""
+"""End-to-end tests for the decorator and executor.
+
+Happy-path calls use the live MiniMax backend (``live_backend``).
+Retry / cache-count / parse-robustness cases stay on ``MockBackend``.
+"""
 from __future__ import annotations
 
 import asyncio
@@ -7,88 +11,90 @@ import pytest
 from pydantic import BaseModel
 
 from agentic_function import (
-    agentic_function,
     AgenticResult,
-    MockBackend,
-    register_backend,
+    agentic_function,
 )
 from agentic_function.errors import RetryExhaustedError
+from live_helpers import LIVE_FN_KW, pace_live_call
 
 
 # ---------------------------------------------------------------------------
-# Basic happy-path
+# Live MiniMax happy-path
 # ---------------------------------------------------------------------------
-def test_dynamic_schema_call(mock_backend):
-    mock_backend.register(lambda req: {"label": "positive", "score": 0.9})
-
+@pytest.mark.live_llm
+def test_dynamic_schema_call(live_backend):
     @agentic_function(
-        backend="mock",
+        **LIVE_FN_KW,
         output_schema={"label": str, "score": float},
     )
     def classify(text: str) -> AgenticResult:
-        """Classify sentiment."""
+        """Classify sentiment of ``text``.
 
-    r = classify("I love this!")
-    assert r.label == "positive"
-    assert r.score == 0.9
-    assert r._raw_output == {"label": "positive", "score": 0.9}
-    assert len(r._messages) == 2
+        - label: one of "positive", "negative", "neutral"
+        - score: confidence float in [0.0, 1.0]
+        """
+
+    r = classify("I love this product, it is wonderful!")
+    assert r.label.lower() in {"positive", "negative", "neutral"}
+    assert 0.0 <= float(r.score) <= 1.0
+    assert isinstance(r._raw_output, (dict, str))
+    assert len(r._messages) >= 2
     assert r._metrics.successful
+    assert r._metrics.backend == "minimax"
+    assert r._metrics.model
 
 
-def test_pydantic_schema_call(mock_backend):
-    from pydantic import BaseModel
-
+@pytest.mark.live_llm
+def test_pydantic_schema_call(live_backend):
     class Out(BaseModel):
         sentiment: str
         confidence: float
 
-    mock_backend.register(lambda req: {"sentiment": "negative", "confidence": 0.8})
-
-    @agentic_function(backend="mock", output_schema=Out)
+    @agentic_function(
+        **LIVE_FN_KW,
+        output_schema=Out,
+    )
     def classify(text: str) -> Out:
-        """Classify."""
+        """Classify sentiment of ``text``.
 
-    r = classify("terrible")
+        - sentiment: one of "positive", "negative", "neutral"
+        - confidence: float in [0.0, 1.0]
+        """
+
+    r = classify("This is terrible and disappointing.")
     assert isinstance(r, Out)
-    assert r.sentiment == "negative"
-    assert r.confidence == 0.8
+    assert r.sentiment.lower() in {"positive", "negative", "neutral"}
+    assert 0.0 <= float(r.confidence) <= 1.0
 
 
-def test_inherit_from_agentic_result(mock_backend):
-    """User's pydantic models can inherit from AgenticResult for auto-attrs."""
-    from agentic_function import AgenticResult
-
+@pytest.mark.live_llm
+def test_inherit_from_agentic_result(live_backend):
     class Out(AgenticResult):
         label: str
 
-    mock_backend.register(lambda req: {"label": "positive"})
-
-    @agentic_function(backend="mock", output_schema=Out)
+    @agentic_function(
+        **LIVE_FN_KW,
+        output_schema=Out,
+    )
     def f(text: str) -> Out:
-        """Classify."""
+        """Return the sentiment label of ``text`` as positive|negative|neutral."""
 
-    r = f("hi")
-    assert r.label == "positive"
-    # Auto-private attrs populated:
-    assert r._raw_output == {"label": "positive"}
+    r = f("Absolutely fantastic news today!")
+    assert r.label.lower() in {"positive", "negative", "neutral"}
+    assert r._raw_output is not None
     assert r._metrics.successful
+    assert r._metrics.backend == "minimax"
 
 
-# ---------------------------------------------------------------------------
-# Decorator forms
-# ---------------------------------------------------------------------------
-def test_bare_decorator_with_pydantic_return(mock_backend):
-    # ``Out`` lives at module scope so the return annotation can be resolved.
-    # (Under ``from __future__ import annotations`` the annotation becomes a
-    # string that Python resolves via globals, not the enclosing locals.)
-    mock_backend.register(lambda req: {"x": 42})
-
-    @agentic_function(backend="mock")
+@pytest.mark.live_llm
+def test_bare_decorator_with_pydantic_return(live_backend):
+    @agentic_function(**LIVE_FN_KW)
     def f(text: str) -> _ModuleOut:
-        """Bare decorator."""
+        """Count how many words are in ``text``. Return JSON field x as that integer."""
 
-    assert f("hi").x == 42
+    r = f("one two three")
+    assert isinstance(r.x, int)
+    assert r.x >= 1
 
 
 class _ModuleOut(BaseModel):
@@ -103,7 +109,7 @@ def test_decorator_with_no_schema_raises():
 
 
 # ---------------------------------------------------------------------------
-# JSON parsing robustness
+# JSON parsing robustness (MockBackend — controlled malformed payloads)
 # ---------------------------------------------------------------------------
 def test_response_with_markdown_fence(mock_backend):
     mock_backend.force_string_output = True
@@ -142,16 +148,16 @@ def test_response_with_garbage_around_json(mock_backend):
 
 
 # ---------------------------------------------------------------------------
-# Retries
+# Retries (MockBackend — injected failures)
 # ---------------------------------------------------------------------------
 def test_retry_then_success(mock_backend):
-    """Handler fails first time, succeeds second."""
+    """Handler fails first time with non-retryable error."""
     calls = {"n": 0}
 
     def handler(req):
         calls["n"] += 1
         if calls["n"] == 1:
-            raise RuntimeError("flaky")  # not a transient error → won't retry
+            raise RuntimeError("flaky")
         return {"x": 1}
 
     mock_backend.register(handler)
@@ -165,7 +171,6 @@ def test_retry_then_success(mock_backend):
 
 
 def test_max_retries_with_transient_error_succeeds(mock_backend):
-    """BackendError IS retried by default."""
     from agentic_function.errors import BackendError
 
     calls = {"n": 0}
@@ -185,7 +190,6 @@ def test_max_retries_with_transient_error_succeeds(mock_backend):
     r = f("hi")
     assert r.x == 99
     assert calls["n"] == 2
-    # Retry observability — critical for model unit-test evals
     assert r.metrics.attempts == 2
     assert r.metrics.retries == 1
     assert r.metrics.recovered is True
@@ -200,7 +204,6 @@ def test_retry_exhausted_carries_metrics_and_categories(mock_backend):
 
     mock_backend.register(lambda req: (_ for _ in ()).throw(BackendError("always")))
 
-    # max_retries=2 → attempts 0..2 (3 total)
     @agentic_function(backend="mock", output_schema={"x": int}, max_retries=2)
     def f(text: str) -> AgenticResult:
         """..."""
@@ -218,33 +221,42 @@ def test_retry_exhausted_carries_metrics_and_categories(mock_backend):
 
 
 # ---------------------------------------------------------------------------
-# Async
+# Async / cache / descriptor
 # ---------------------------------------------------------------------------
-def test_async_call(mock_backend):
-    mock_backend.register(lambda req: {"x": 5})
-
-    @agentic_function(backend="mock", output_schema={"x": int})
+@pytest.mark.live_llm
+def test_async_call(live_backend):
+    @agentic_function(
+        **LIVE_FN_KW,
+        output_schema={"x": int},
+    )
     def f(text: str) -> AgenticResult:
-        """..."""
+        """Return how many characters are in ``text`` as integer field x."""
 
-    result = asyncio.run(f.acall("hi"))
-    assert result.x == 5
+    result = asyncio.run(f.acall("abcd"))
+    assert isinstance(result.x, int)
+    assert result.x >= 1
+    assert result.metrics.backend == "minimax"
 
 
-# ---------------------------------------------------------------------------
-# Cache
-# ---------------------------------------------------------------------------
-def test_cache_hit(mock_backend):
-    mock_backend.register(lambda req: {"x": 1})
-
-    @agentic_function(backend="mock", output_schema={"x": int}, cache=True)
+@pytest.mark.live_llm
+def test_cache_hit(live_backend):
+    @agentic_function(
+        **LIVE_FN_KW,
+        output_schema={"label": str},
+        cache=True,
+    )
     def f(text: str) -> AgenticResult:
-        """..."""
+        """Classify sentiment of ``text`` as label: positive|negative|neutral."""
 
-    r1 = f("hello")
-    r2 = f("hello")
-    assert r1.x == r2.x == 1
-    assert mock_backend.calls == [mock_backend.calls[0]]  # called only once
+    r1 = f("I am happy with this purchase.")
+    # Second call should be a cache hit (no network); small gap still keeps
+    # ordering deterministic if cache write is slightly delayed.
+    pace_live_call()
+    r2 = f("I am happy with this purchase.")
+    assert r1.label.lower() in {"positive", "negative", "neutral"}
+    assert r2.label == r1.label
+    assert r1.metrics.cache_hit is False
+    assert r2.metrics.cache_hit is True
 
 
 def test_cache_disabled(mock_backend):
@@ -259,21 +271,17 @@ def test_cache_disabled(mock_backend):
     assert len(mock_backend.calls) == 2
 
 
-# ---------------------------------------------------------------------------
-# Descriptor / class method use
-# ---------------------------------------------------------------------------
-def test_method_decoration(mock_backend):
-    mock_backend.register(lambda req: {"label": "x"})
-
+@pytest.mark.live_llm
+def test_method_decoration(live_backend):
     class Service:
-        @agentic_function(backend="mock", output_schema={"label": str})
+        @agentic_function(
+            **LIVE_FN_KW,
+            output_schema={"label": str},
+        )
         def classify(self, text: str) -> AgenticResult:
-            """..."""
+            """Classify sentiment of ``text`` as label: positive|negative|neutral."""
 
     s = Service()
-    r = s.classify("hi")
-    assert r.label == "x"
-
-    # Class-level access also works (returns the descriptor itself)
-    raw = Service.classify
-    assert raw is not None
+    r = s.classify("Great job everyone!")
+    assert r.label.lower() in {"positive", "negative", "neutral"}
+    assert Service.classify is not None

@@ -9,13 +9,13 @@ who only need OpenAI or the Mock can skip installing it.
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Callable
 
 from ..core.schema import SchemaSpec
 from ..errors import BackendError
 from ..utils.logging import get_logger
-from .base import LLMBackend, LLMResponse, StreamChunk
+from .base import LLMBackend, LLMResponse, StreamChunk, _safe_backend_repr
 
 _log = get_logger("anthropic_backend")
 
@@ -103,7 +103,7 @@ class AnthropicBackend(LLMBackend):
     """
 
     name: str = "anthropic"
-    api_key: str | None = None
+    api_key: str | None = field(default=None, repr=False)
     base_url: str | None = None
     default_model: str = "claude-3-5-sonnet-latest"
     request_timeout: float = 60.0
@@ -122,6 +122,19 @@ class AnthropicBackend(LLMBackend):
                 os.environ.get("ANTHROPIC_BASE_URL")
                 or os.environ.get("MINIMAX_BASE_URL")
             )
+
+    def __repr__(self) -> str:
+        return _safe_backend_repr(
+            self,
+            fields={
+                "name": self.name,
+                "api_key": self.api_key,
+                "base_url": self.base_url,
+                "default_model": self.default_model,
+                "request_timeout": self.request_timeout,
+                "max_tokens_default": self.max_tokens_default,
+            },
+        )
 
     # ------------------------------------------------------------------
     # Helpers

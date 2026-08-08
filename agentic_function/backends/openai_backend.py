@@ -8,13 +8,13 @@ Anthropic or the Mock can skip installing it.
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Callable
 
 from ..core.schema import SchemaSpec
 from ..errors import BackendError
 from ..utils.logging import get_logger
-from .base import LLMBackend, LLMResponse, StreamChunk
+from .base import LLMBackend, LLMResponse, StreamChunk, _safe_backend_repr
 
 _log = get_logger("openai_backend")
 
@@ -51,7 +51,7 @@ class OpenAIBackend(LLMBackend):
     OpenAI mode, etc.). Set ``api_key`` from env by default.
     """
     name: str = "openai"
-    api_key: str | None = None
+    api_key: str | None = field(default=None, repr=False)
     base_url: str | None = None
     organisation: str | None = None
     default_model: str = "gpt-4o-mini"
@@ -64,6 +64,19 @@ class OpenAIBackend(LLMBackend):
             self.base_url = os.environ.get("OPENAI_BASE_URL")
         if self.organisation is None:
             self.organisation = os.environ.get("OPENAI_ORG_ID")
+
+    def __repr__(self) -> str:
+        return _safe_backend_repr(
+            self,
+            fields={
+                "name": self.name,
+                "api_key": self.api_key,
+                "base_url": self.base_url,
+                "organisation": self.organisation,
+                "default_model": self.default_model,
+                "request_timeout": self.request_timeout,
+            },
+        )
 
     # ------------------------------------------------------------------
     # Backend interface

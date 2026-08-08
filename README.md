@@ -219,7 +219,61 @@ print(snapshot(result))
 
 Cache keys cover `(model, schema, few_shots, prompt_hash)`. Bound retries with `RetryPolicy(max_retries=..., base_delay=..., max_delay=...)`.
 
-`examples/06_real_minimax.py` exercises a live backend (API key required). The default `tests/` suite does not use the network.
+`examples/06_real_minimax.py` runs against a live backend (API key required).
+
+---
+
+## Errors and retries
+
+A successful call returns a value that matches `output_schema`. Transient failures are retried according to `RetryPolicy`; if every attempt fails, the call raises.
+
+```
+call → prompt → cache lookup
+                   │ miss
+                   ▼
+              backend request
+                   │
+          ┌────────┴────────┐
+          │ OK              │ BackendError / ParseError / ValidationError
+          ▼                 ▼
+     coerce + validate   backoff retry
+          │                 │
+          │ valid           │ retries exhausted
+          ▼                 ▼
+       return            RetryExhaustedError
+```
+
+| Exception | Meaning | Retried |
+| --------- | ------- | ------- |
+| `BackendError` | Provider or transport failure | Yes |
+| `ParseError` | Response is not usable JSON | Yes |
+| `ValidationError` | JSON does not match the schema | Yes |
+| `RetryExhaustedError` | All attempts failed | No (terminal) |
+| `BudgetExceededError` | Configured budget exceeded | No |
+| `TimeoutError` | Request timed out | Per retry policy |
+
+Library errors subclass `AgenticFunctionError`. On exhaustion, `RetryExhaustedError` exposes `last_exception`, `metrics`, and `attempt_errors` for logging or higher-level handling:
+
+```python
+from agentic_function import RetryExhaustedError
+
+try:
+    result = classify(text)
+except RetryExhaustedError as exc:
+    log.error("classify failed: %s", exc.error_category, extra={
+        "attempts": exc.attempts,
+        "cause": exc.last_exception,
+    })
+    raise
+```
+
+Control retries with `max_retries` or `retry_policy=RetryPolicy(...)`. Application code may catch `RetryExhaustedError` (or a more specific cause) and apply its own fallback; the library itself does not substitute default schema fields on failure.
+
+---
+
+## Credentials
+
+Set provider keys via environment variables (for example `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `MINIMAX_CN_API_KEY`) or pass them when constructing a backend. Do not place secrets in source files or pass them through `configure()`.
 
 ---
 
@@ -248,10 +302,12 @@ assert len(bag) == 2
 You can also use `MockBackend`, or patch the `openai` / `anthropic` clients to assert request shaping (see `tests/test_anthropic_backend.py`).
 
 ```bash
-pytest tests/
-pytest tests/test_anthropic_backend.py
+pytest tests/ -m "not live_llm"          # offline
+pytest tests/ -m live_llm -v             # live MiniMax (API key required)
 pytest --cov=agentic_function
 ```
+
+Live tests honor `AGENTIC_LIVE_LLM_PACE` and `AGENTIC_LIVE_CALL_GAP` (seconds) to space requests.
 
 Isolation points:
 

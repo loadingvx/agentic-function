@@ -63,6 +63,9 @@ exclude = ["tests*", "examples*", "docs*"]
 testpaths = ["tests"]
 python_files = ["test_*.py"]
 asyncio_mode = "auto"
+markers = [
+    "live_llm: hits the real MiniMax backend (needs API key + network)",
+]
 
 [tool.ruff]
 line-length = 100

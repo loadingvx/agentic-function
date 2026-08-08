@@ -16,6 +16,22 @@ from typing import Any, Callable, Mapping
 
 from ..core.schema import SchemaSpec
 from ..errors import BackendError, RegistrationError
+from ..utils.redact import mask_secret
+
+
+def _safe_backend_repr(
+    obj: Any,
+    *,
+    fields: Mapping[str, Any],
+) -> str:
+    """Build a ``repr`` that never prints raw credentials."""
+    parts: list[str] = []
+    for name, value in fields.items():
+        if name in {"api_key", "token", "password", "secret", "client_secret"}:
+            parts.append(f"{name}={mask_secret(value)!r}")
+        else:
+            parts.append(f"{name}={value!r}")
+    return f"{type(obj).__name__}({', '.join(parts)})"
 
 
 # ---------------------------------------------------------------------------

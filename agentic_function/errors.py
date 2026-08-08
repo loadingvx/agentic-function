@@ -35,7 +35,9 @@ class BackendError(AgenticFunctionError):
 
     def __init__(self, message: str, *, backend: str | None = None,
                  status_code: int | None = None, raw: Any = None) -> None:
-        super().__init__(message)
+        # Scrub credential-shaped substrings that vendor SDKs occasionally echo.
+        from .utils.redact import redact_string
+        super().__init__(redact_string(str(message)))
         self.backend = backend
         self.status_code = status_code
         self.raw = raw

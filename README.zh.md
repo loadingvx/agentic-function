@@ -219,7 +219,61 @@ print(snapshot(result))
 
 缓存键覆盖 `(model, schema, few_shots, prompt_hash)`。重试可用 `RetryPolicy(max_retries=..., base_delay=..., max_delay=...)` 限制次数与退避。
 
-`examples/06_real_minimax.py` 可对真实后端做一次联调（需配置 API key）。默认 `tests/` 不访问网络。
+`examples/06_real_minimax.py` 用于真实后端联调（需配置 API key）。
+
+---
+
+## 错误与重试
+
+调用成功时返回符合 `output_schema` 的结果。瞬时失败按 `RetryPolicy` 重试；全部尝试失败则抛出异常。
+
+```
+调用 → prompt → 查缓存
+                   │ miss
+                   ▼
+                后端请求
+                   │
+          ┌────────┴────────┐
+          │ 成功            │ BackendError / ParseError / ValidationError
+          ▼                 ▼
+     强制转换 + 校验     退避重试
+          │                 │
+          │ 通过            │ 重试用尽
+          ▼                 ▼
+       返回结果         RetryExhaustedError
+```
+
+| 异常 | 含义 | 是否重试 |
+| ---- | ---- | -------- |
+| `BackendError` | 厂商或传输层失败 | 是 |
+| `ParseError` | 响应不是可用 JSON | 是 |
+| `ValidationError` | JSON 不符合 schema | 是 |
+| `RetryExhaustedError` | 全部尝试失败 | 否（终止） |
+| `BudgetExceededError` | 超出配置预算 | 否 |
+| `TimeoutError` | 请求超时 | 按重试策略 |
+
+库内异常均继承 `AgenticFunctionError`。重试用尽时，`RetryExhaustedError` 提供 `last_exception`、`metrics`、`attempt_errors`，便于日志或上层处理：
+
+```python
+from agentic_function import RetryExhaustedError
+
+try:
+    result = classify(text)
+except RetryExhaustedError as exc:
+    log.error("classify failed: %s", exc.error_category, extra={
+        "attempts": exc.attempts,
+        "cause": exc.last_exception,
+    })
+    raise
+```
+
+通过 `max_retries` 或 `retry_policy=RetryPolicy(...)` 控制重试。业务方可捕获 `RetryExhaustedError`（或更具体的原因）并自行降级；库本身不会在失败时填入默认 schema 字段。
+
+---
+
+## 凭证配置
+
+通过环境变量设置厂商密钥（如 `OPENAI_API_KEY`、`ANTHROPIC_API_KEY`、`MINIMAX_CN_API_KEY`），或在构造后端时传入。勿将密钥写入源码，也不要通过 `configure()` 传递密钥。
 
 ---
 
@@ -248,10 +302,12 @@ assert len(bag) == 2
 也可使用 `MockBackend`，或 patch `openai` / `anthropic` 客户端验证请求参数（见 `tests/test_anthropic_backend.py`）。
 
 ```bash
-pytest tests/
-pytest tests/test_anthropic_backend.py
+pytest tests/ -m "not live_llm"          # 离线
+pytest tests/ -m live_llm -v             # 真实 MiniMax（需 API key）
 pytest --cov=agentic_function
 ```
+
+Live 测试可通过 `AGENTIC_LIVE_LLM_PACE`、`AGENTIC_LIVE_CALL_GAP`（秒）控制请求间隔。
 
 分层隔离方式：
 

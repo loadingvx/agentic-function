@@ -27,7 +27,8 @@ if AnthropicBackend is not None:  # pragma: no cover — same gate as above
         import dataclasses as _dc
         import os as _os
 
-        @_dc.dataclass
+        # repr=False so we inherit AnthropicBackend.__repr__ (masks api_key).
+        @_dc.dataclass(repr=False)
         class _MiniMaxBackend(AnthropicBackend):
             """AnthropicBackend preset for MiniMax / MiniMax-China.
 
