@@ -58,8 +58,8 @@ _log = get_logger("executor")
 # ----------------------------------------------------------------------
 # Debug mode — controlled by env var or per-function ``debug=True``.
 # When enabled, every call's CallMetrics carries a request/response
-# snapshot (truncated + secrets-redacted) so post-mortem debugging is
-# trivial: ``result.metrics.request_snapshot`` / ``response_snapshot``.
+# snapshot (truncated + secrets redacted) so post-mortem debugging is
+# safer: ``result.metrics.request_snapshot`` / ``response_snapshot``.
 # ----------------------------------------------------------------------
 _DEBUG_ENV = os.environ.get("AGENTIC_DEBUG", "").lower() in ("1", "true", "yes", "on")
 
@@ -83,37 +83,59 @@ def _truncate(text: str, limit: int = _SNAPSHOT_MAX_CHARS_PER_MESSAGE) -> str:
 
 
 def _snapshot_messages(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    from ..utils.redact import redact_string, redact_value
+
     out: list[dict[str, Any]] = []
     for m in messages[:_SNAPSHOT_MAX_MESSAGES]:
-        snap = dict(m)
+        snap = {k: redact_value(v, key=k) for k, v in dict(m).items()}
         content = snap.get("content")
         if isinstance(content, str):
-            snap["content"] = _truncate(content)
+            snap["content"] = _truncate(redact_string(content))
         out.append(snap)
     if len(messages) > _SNAPSHOT_MAX_MESSAGES:
-        out.append({"role": "system", "content": f"... <{len(messages) - _SNAPSHOT_MAX_MESSAGES} more messages truncated>"})
+        out.append({
+            "role": "system",
+            "content": (
+                f"... <{len(messages) - _SNAPSHOT_MAX_MESSAGES} more messages truncated>"
+            ),
+        })
     return out
 
 
 def _snapshot_response(content: Any) -> Any:
-    """Snapshot the response in a way that's safe to JSON-serialise.
+    """Snapshot the response for JSON-safe debug storage.
 
-    Strings are truncated; dicts/lists are kept verbatim but only the first
-    4 KB of any string value. Pydantic models are dumped to ``dict``.
+    Strings are truncated and secret-shaped substrings are redacted.
+    Sensitive dict keys (``api_key``, ``authorization``, …) are masked.
     """
+    from ..utils.redact import redact_string, redact_value
+
     if isinstance(content, str):
-        return _truncate(content, _SNAPSHOT_MAX_CHARS_PER_MESSAGE)
+        return _truncate(redact_string(content), _SNAPSHOT_MAX_CHARS_PER_MESSAGE)
     if isinstance(content, dict):
-        return {k: _truncate(v) if isinstance(v, str) else v
-                for k, v in content.items()}
+        out: dict[Any, Any] = {}
+        for k, v in content.items():
+            if isinstance(v, str):
+                # redact_value already masks sensitive keys; also scrub substrings.
+                redacted = redact_value(v, key=k)
+                out[k] = (
+                    _truncate(redacted, _SNAPSHOT_MAX_CHARS_PER_MESSAGE)
+                    if isinstance(redacted, str)
+                    else redacted
+                )
+            else:
+                out[k] = _snapshot_response(v)
+        return out
     if hasattr(content, "model_dump"):
         try:
-            return content.model_dump()
+            return _snapshot_response(content.model_dump())
         except Exception:
-            return repr(content)[:1000]
+            return _truncate(redact_string(repr(content)), 1000)
     if isinstance(content, list):
         return [_snapshot_response(c) for c in content[:20]]
-    return repr(content)[:1000]
+    if content is None or isinstance(content, (int, float, bool)):
+        return content
+    return _truncate(redact_string(repr(content)), 1000)
 
 
 @dataclass
