@@ -57,11 +57,13 @@ def test_anthropic_backend_repr_hides_api_key():
 
 
 def test_minimax_backend_repr_hides_api_key():
-    from agentic_function.backends import get_backend
-
-    backend = get_backend("minimax")
-    # Force a known fake value without relying on the process env.
-    backend.api_key = FAKE_KEY
+    # Fresh instance — do not mutate the process-wide registry singleton.
+    backend = AnthropicBackend(
+        name="minimax",
+        api_key=FAKE_KEY,
+        base_url="https://api.minimaxi.com/anthropic",
+        default_model="MiniMax-M3",
+    )
     text = repr(backend)
     assert FAKE_KEY not in text
     assert "***" in text
@@ -83,6 +85,8 @@ def test_configure_rejects_credential_keys_in_extra():
         configure(extra={"api_key": FAKE_KEY})
     with pytest.raises(TypeError, match="credential"):
         configure(extra={"OPENAI_API_KEY": FAKE_KEY, "region": "us"})
+    with pytest.raises(TypeError, match="credential"):
+        configure(extra={"settings": {"api_key": FAKE_KEY}})
     # Config unchanged — no secret stashed on the singleton.
     assert global_config().extra == before_extra
     assert FAKE_KEY not in repr(global_config())

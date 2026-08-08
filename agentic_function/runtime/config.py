@@ -43,6 +43,18 @@ def _forbidden_keys(keys: Any) -> list[str]:
     )
 
 
+def _forbidden_keys_in_mapping(data: Mapping[Any, Any], *, prefix: str = "") -> list[str]:
+    """Walk ``data`` (and nested mappings) for credential-like key names."""
+    found: list[str] = []
+    for key, value in data.items():
+        path = f"{prefix}.{key}" if prefix else str(key)
+        if str(key).lower() in _FORBIDDEN_CONFIG_KEYS:
+            found.append(path)
+        if isinstance(value, Mapping):
+            found.extend(_forbidden_keys_in_mapping(value, prefix=path))
+    return sorted(found)
+
+
 @dataclass
 class GlobalConfig:
     """Defaults applied to every ``@agentic_function`` unless overridden."""
@@ -120,7 +132,7 @@ def configure(**kwargs: Any) -> GlobalConfig:
                 "configure() extra must be a mapping, "
                 f"got {type(extra).__name__}"
             )
-        nested_bad = _forbidden_keys(extra)
+        nested_bad = _forbidden_keys_in_mapping(extra)
         if nested_bad:
             raise TypeError(
                 "configure() refuses credential fields in extra "
