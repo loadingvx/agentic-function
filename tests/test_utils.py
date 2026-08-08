@@ -1,6 +1,8 @@
 """Unit tests for ``agentic_function.utils``."""
-from agentic_function.utils.hashing import stable_hash, hash_inputs
+from agentic_function.errors import BackendError, RetryExhaustedError, error_category_of
 from agentic_function.utils.cost import estimate_cost, PRICING
+from agentic_function.utils.hashing import hash_inputs, stable_hash
+from agentic_function.utils.http_status import extract_status_code
 
 
 def test_stable_hash_deterministic():
@@ -47,3 +49,26 @@ def test_pricing_has_major_models():
     assert "gpt-4o-mini" in PRICING
     assert "claude-3-5-sonnet-latest" in PRICING
     assert "gemini-1.5-flash" in PRICING
+
+class _Exc(Exception):
+    def __init__(self, **attrs):
+        super().__init__("boom")
+        for k, v in attrs.items():
+            setattr(self, k, v)
+
+
+def test_extract_status_code_from_exception():
+    assert extract_status_code(_Exc(status_code=429)) == 429
+    assert extract_status_code(_Exc(status=503)) == 503
+    assert extract_status_code(_Exc(response=_Exc(status_code=401))) == 401
+    assert extract_status_code(_Exc()) is None
+    assert extract_status_code(None) is None
+
+
+def test_error_category_rate_limit():
+    err = BackendError("limited", backend="minimax", status_code=429)
+    assert error_category_of(err) == "rate_limit"
+    wrapped = RetryExhaustedError(
+        "failed", attempts=3, last_exception=err,
+    )
+    assert error_category_of(wrapped) == "rate_limit"

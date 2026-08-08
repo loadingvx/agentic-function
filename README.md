@@ -6,24 +6,22 @@ Turn LLM capabilities into ordinary Python functions with `@agentic_function`: d
 
 - License: [MIT](LICENSE)
 - Python: 3.10+
-- Status: Alpha [PyPI](https://pypi.org/project/agentic-function/)
+- Version: **0.0.1** [PyPI](https://pypi.org/project/agentic-function/)
 
 ---
 
 ## Installation
 
- Pip does not install alpha / beta versions by default, so `pip install agentic-function` alone will not pick it up. Pre-release APIs may still change; install explicitly:
-
 ```bash
-pip install --pre agentic-function
+pip install agentic-function
 ```
 
 Optional provider SDKs:
 
 ```bash
-pip install --pre "agentic-function[openai]"
-pip install --pre "agentic-function[anthropic]"
-pip install --pre "agentic-function[openai,anthropic]"
+pip install "agentic-function[openai]"
+pip install "agentic-function[anthropic]"
+pip install "agentic-function[openai,anthropic]"
 ```
 
 Editable install from source:
@@ -145,6 +143,32 @@ Built-ins: `MockBackend`, `OpenAIBackend`, `AnthropicBackend`, and the MiniMax-C
 @agentic_function(backend="minimax", model="MiniMax-M3", output_schema={"label": str})
 ```
 
+#### OpenAI-compatible servers (Ollama, vLLM, LocalAI, …)
+
+Point `OpenAIBackend` at any Chat Completions–compatible endpoint via `base_url`. No separate Ollama adapter is required when the server speaks the OpenAI protocol:
+
+```python
+from agentic_function import OpenAIBackend, register_backend, set_default_backend
+
+ollama = OpenAIBackend(
+    api_key="ollama",                      # required by the client; value often unused locally
+    base_url="http://localhost:11434/v1",  # or OPENAI_BASE_URL
+    default_model="llama3.2",
+)
+register_backend("ollama", ollama)
+set_default_backend(ollama)
+
+# Equivalent env-based setup with the built-in "openai" backend:
+#   export OPENAI_API_KEY=ollama
+#   export OPENAI_BASE_URL=http://localhost:11434/v1
+```
+
+```python
+@agentic_function(backend="ollama", model="llama3.2", output_schema={"label": str})
+def classify(text: str):
+    """Classify sentiment of ``text`` as label: positive|negative|neutral."""
+```
+
 ### Prompt parameters
 
 | Parameter | Purpose |
@@ -252,22 +276,25 @@ call → prompt → cache lookup
 | `BudgetExceededError` | Configured budget exceeded | No |
 | `TimeoutError` | Request timed out | Per retry policy |
 
-Library errors subclass `AgenticFunctionError`. On exhaustion, `RetryExhaustedError` exposes `last_exception`, `metrics`, and `attempt_errors` for logging or higher-level handling:
+`BackendError.status_code` carries the HTTP status when the provider SDK exposes it (for example `429`). `error_category_of(exc)` returns `"rate_limit"` for status `429`, otherwise `"backend"` for other `BackendError`s.
+
+Library errors subclass `AgenticFunctionError`. On exhaustion, `RetryExhaustedError` exposes `last_exception`, `metrics`, and `attempt_errors`:
 
 ```python
-from agentic_function import RetryExhaustedError
+from agentic_function import BackendError, RetryExhaustedError, error_category_of
 
 try:
     result = classify(text)
 except RetryExhaustedError as exc:
-    log.error("classify failed: %s", exc.error_category, extra={
-        "attempts": exc.attempts,
-        "cause": exc.last_exception,
-    })
+    cause = exc.last_exception
+    status = getattr(cause, "status_code", None)
+    if error_category_of(exc) == "rate_limit" or status == 429:
+        # apply caller-side backoff / queueing
+        ...
     raise
 ```
 
-Control retries with `max_retries` or `retry_policy=RetryPolicy(...)`. Application code may catch `RetryExhaustedError` (or a more specific cause) and apply its own fallback; the library itself does not substitute default schema fields on failure.
+Control retries with `max_retries` or `retry_policy=RetryPolicy(...)`. Application code may catch failures and apply its own fallback; the library does not substitute default schema fields on failure.
 
 ---
 
@@ -374,6 +401,7 @@ from agentic_function import (
     AgenticFunctionError, BackendError, CacheError, CompositionError,
     ConfigError, ParseError, RegistrationError, RetryExhaustedError,
     SchemaError, TimeoutError_ as TimeoutError, ValidationError,
+    error_category_of,
 )
 ```
 
@@ -420,21 +448,23 @@ agentic-function/
 
 ## Roadmap
 
-Current release: **0.0.1a2** (alpha). APIs may still change.
+Current release: **0.0.1**.
 
 **In tree today**
 
 - [x] Decorator API + pydantic / dict / `Literal` schemas
 - [x] Pluggable backends (Mock, OpenAI, Anthropic, MiniMax)
+- [x] OpenAI-compatible endpoints via `OpenAIBackend(base_url=...)` (Ollama, vLLM, …)
 - [x] Composition + tool export (`as_openai_tool` / `as_anthropic_tool`)
 - [x] Cache, cost estimates, `mock_llm` test helpers
 - [x] Async, tracing, budget / aggregator / diagnostics
+- [x] HTTP `status_code` on `BackendError` (incl. rate-limit categorization)
 
 **Next**
 
-- [ ] Ollama adapter and richer streaming
 - [ ] Streaming output as a stable public API
-- [ ] 1.0 — stable API and fuller docs
+- [ ] Broader CI and typed packaging polish
+- [ ] 1.0 — longer-term API stability guarantee
 
 ---
 

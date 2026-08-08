@@ -9,6 +9,7 @@ from .redact import (
     redact_string,
     redact_value,
 )
+from .http_status import extract_status_code
 
 __all__ = [
     "stable_hash",
@@ -22,4 +23,5 @@ __all__ = [
     "redact_mapping",
     "redact_string",
     "redact_value",
+    "extract_status_code",
 ]

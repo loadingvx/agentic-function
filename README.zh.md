@@ -6,24 +6,22 @@
 
 - 许可证：[MIT](LICENSE)
 - Python：3.10+
-- 状态：Alpha [PyPI](https://pypi.org/project/agentic-function/)
+- 版本：**0.0.1** [PyPI](https://pypi.org/project/agentic-function/)
 
 ---
 
 ## 安装
 
-pip 默认不安装 alpha / beta，因此不能只写 `pip install agentic-function`，否则会装不上或跳过该版本。预发布版 API 仍可能变更，请按需显式安装：
-
 ```bash
-pip install --pre agentic-function
+pip install agentic-function
 ```
 
 可选依赖（厂商 SDK）：
 
 ```bash
-pip install --pre "agentic-function[openai]"
-pip install --pre "agentic-function[anthropic]"
-pip install --pre "agentic-function[openai,anthropic]"
+pip install "agentic-function[openai]"
+pip install "agentic-function[anthropic]"
+pip install "agentic-function[openai,anthropic]"
 ```
 
 从源码开发：
@@ -145,6 +143,32 @@ fn = get_function(make_summary.qualified_name)
 @agentic_function(backend="minimax", model="MiniMax-M3", output_schema={"label": str})
 ```
 
+#### OpenAI 兼容服务（Ollama、vLLM、LocalAI 等）
+
+通过 `base_url` 将 `OpenAIBackend` 指向任意兼容 Chat Completions 的端点。服务端若已提供 OpenAI 协议，无需单独的 Ollama 适配器：
+
+```python
+from agentic_function import OpenAIBackend, register_backend, set_default_backend
+
+ollama = OpenAIBackend(
+    api_key="ollama",                      # 客户端必填；本地服务常常忽略其值
+    base_url="http://localhost:11434/v1",  # 或使用 OPENAI_BASE_URL
+    default_model="llama3.2",
+)
+register_backend("ollama", ollama)
+set_default_backend(ollama)
+
+# 也可直接用内置 "openai" 后端 + 环境变量：
+#   export OPENAI_API_KEY=ollama
+#   export OPENAI_BASE_URL=http://localhost:11434/v1
+```
+
+```python
+@agentic_function(backend="ollama", model="llama3.2", output_schema={"label": str})
+def classify(text: str):
+    """对 ``text`` 做情感分类，label 为 positive|negative|neutral。"""
+```
+
 ### Prompt 相关参数
 
 | 参数 | 用途 |
@@ -252,23 +276,25 @@ print(snapshot(result))
 | `BudgetExceededError` | 超出配置预算 | 否 |
 | `TimeoutError` | 请求超时 | 按重试策略 |
 
-库内异常均继承 `AgenticFunctionError`。重试用尽时，`RetryExhaustedError` 提供 `last_exception`、`metrics`、`attempt_errors`，便于日志或上层处理：
+厂商 SDK 若提供 HTTP 状态，会写入 `BackendError.status_code`（例如 `429`）。`error_category_of(exc)` 在状态为 `429` 时返回 `"rate_limit"`，其它 `BackendError` 返回 `"backend"`。
+
+库内异常均继承 `AgenticFunctionError`。重试用尽时，`RetryExhaustedError` 提供 `last_exception`、`metrics`、`attempt_errors`：
 
 ```python
-from agentic_function import RetryExhaustedError
+from agentic_function import BackendError, RetryExhaustedError, error_category_of
 
 try:
     result = classify(text)
 except RetryExhaustedError as exc:
-    log.error("classify failed: %s", exc.error_category, extra={
-        "attempts": exc.attempts,
-        "cause": exc.last_exception,
-    })
+    cause = exc.last_exception
+    status = getattr(cause, "status_code", None)
+    if error_category_of(exc) == "rate_limit" or status == 429:
+        # 由调用方决定退避 / 排队等策略
+        ...
     raise
 ```
 
-通过 `max_retries` 或 `retry_policy=RetryPolicy(...)` 控制重试。业务方可捕获 `RetryExhaustedError`（或更具体的原因）并自行降级；库本身不会在失败时填入默认 schema 字段。
-
+通过 `max_retries` 或 `retry_policy=RetryPolicy(...)` 控制重试。业务方可捕获失败并自行降级；库本身不会在失败时填入默认 schema 字段。
 ---
 
 ## 凭证配置
@@ -374,6 +400,7 @@ from agentic_function import (
     AgenticFunctionError, BackendError, CacheError, CompositionError,
     ConfigError, ParseError, RegistrationError, RetryExhaustedError,
     SchemaError, TimeoutError_ as TimeoutError, ValidationError,
+    error_category_of,
 )
 ```
 
@@ -420,21 +447,23 @@ agentic-function/
 
 ## 路线图
 
-当前版本：**0.0.1a2**（Alpha），公开 API 仍可能调整。
+当前版本：**0.0.1**。
 
 **已具备**
 
 - [x] 装饰器 API + pydantic / dict / `Literal` schema
 - [x] 可插拔后端（Mock、OpenAI、Anthropic、MiniMax）
+- [x] 通过 `OpenAIBackend(base_url=...)` 对接 OpenAI 兼容端点（Ollama、vLLM 等）
 - [x] 函数组合与工具导出（`as_openai_tool` / `as_anthropic_tool`）
 - [x] 缓存、成本估算、`mock_llm` 测试辅助
 - [x] 异步、追踪、预算 / 聚合 / 诊断
+- [x] `BackendError.status_code`（含限流分类）
 
 **接下来**
 
-- [ ] Ollama 适配与更完整的流式能力
 - [ ] 流式输出作为稳定公开 API
-- [ ] 1.0 — 稳定 API 与更完整文档
+- [ ] 更完整的 CI 与类型分发打磨
+- [ ] 1.0 — 更长期的 API 稳定性承诺
 
 ---
 

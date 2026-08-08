@@ -104,8 +104,8 @@ class RetryExhaustedError(AgenticFunctionError):
 def error_category_of(exc: BaseException) -> str:
     """Normalize an exception into a stable category label for metrics / evals.
 
-    Categories: ``validation`` | ``parse`` | ``backend`` | ``timeout`` |
-    ``schema`` | ``retry_exhausted`` | ``budget`` | ``cache`` |
+    Categories: ``validation`` | ``parse`` | ``backend`` | ``rate_limit`` |
+    ``timeout`` | ``schema`` | ``retry_exhausted`` | ``budget`` | ``cache`` |
     ``composition`` | ``config`` | ``registration`` | ``agentic`` | ``unknown``.
     """
     # Local imports avoided — all types live in this module. BudgetExceededError
@@ -122,6 +122,8 @@ def error_category_of(exc: BaseException) -> str:
     if isinstance(exc, ParseError):
         return "parse"
     if isinstance(exc, BackendError):
+        if getattr(exc, "status_code", None) == 429:
+            return "rate_limit"
         return "backend"
     if isinstance(exc, TimeoutError_):
         return "timeout"

@@ -13,6 +13,7 @@ from typing import Any, Callable
 
 from ..core.schema import SchemaSpec
 from ..errors import BackendError
+from ..utils.http_status import extract_status_code
 from ..utils.logging import get_logger
 from .base import LLMBackend, LLMResponse, StreamChunk, _safe_backend_repr
 
@@ -136,7 +137,8 @@ class OpenAIBackend(LLMBackend):
         except Exception as exc:
             raise BackendError(
                 f"OpenAI request failed: {exc}",
-                backend="openai",
+                backend=self.name,
+                status_code=extract_status_code(exc),
                 raw=getattr(exc, "response", None),
             ) from exc
 
@@ -193,7 +195,8 @@ class OpenAIBackend(LLMBackend):
         except Exception as exc:
             raise BackendError(
                 f"OpenAI async request failed: {exc}",
-                backend="openai",
+                backend=self.name,
+                status_code=extract_status_code(exc),
                 raw=getattr(exc, "response", None),
             ) from exc
 
