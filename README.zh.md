@@ -357,22 +357,28 @@ agentic-function/
 │   ├── utils/
 │   └── testing.py
 ├── tests/
-├── examples/
-└── docs/
+└── examples/
 ```
 
 ---
 
 ## 路线图
 
-- [x] v0.1 — 装饰器 + pydantic schema 校验
-- [x] v0.2 — 可插拔后端（Mock、OpenAI）
-- [x] v0.3 — 函数组合
-- [x] v0.4 — 缓存、成本、`mock_llm`
-- [x] v0.5 — 异步、追踪、工具导出、Anthropic / MiniMax、预算 / 聚合 / 诊断
-- [ ] v0.6 — Ollama 适配与更完整的流式能力
-- [ ] v0.7 — 流式输出公开 API
-- [ ] v1.0 — 稳定 API 与完整文档
+当前版本：**0.0.1a2**（Alpha），公开 API 仍可能调整。
+
+**已具备**
+
+- [x] 装饰器 API + pydantic / dict / `Literal` schema
+- [x] 可插拔后端（Mock、OpenAI、Anthropic、MiniMax）
+- [x] 函数组合与工具导出（`as_openai_tool` / `as_anthropic_tool`）
+- [x] 缓存、成本估算、`mock_llm` 测试辅助
+- [x] 异步、追踪、预算 / 聚合 / 诊断
+
+**接下来**
+
+- [ ] Ollama 适配与更完整的流式能力
+- [ ] 流式输出作为稳定公开 API
+- [ ] 1.0 — 稳定 API 与更完整文档
 
 ---
 

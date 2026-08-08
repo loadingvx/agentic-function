@@ -19,8 +19,6 @@ def main() -> None:
                 "followup_question": "Can you share the invoice number?"}
     )
 
-    # The Literal[...] type makes the schema strict — only the four values
-    # below are accepted; anything else triggers a schema-validation retry.
     Intent = Literal["billing", "technical", "account", "other"]
 
     @agentic_function(
@@ -47,7 +45,6 @@ def main() -> None:
     print(f"confidence         : {result.confidence}")
     print(f"followup_question  : {result.followup_question}")
 
-    # Because intent is a Literal, downstream code is exhaustive.
     match result.intent:
         case "billing":
             department = "Billing Team"

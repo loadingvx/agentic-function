@@ -1,4 +1,4 @@
-"""Tests for the 0.5 observability / debug / quant additions:
+"""Tests for observability / debug / budget helpers:
 
 * ``PhaseTimings`` field-by-field
 * ``diagnose`` / ``explain_failure`` / ``snapshot``
@@ -487,7 +487,7 @@ class TestMockLLMTable:
 
 
 # ---------------------------------------------------------------------------
-# Snapshot / debug ergonomics (env-driven)
+# Snapshot / debug helpers (env-driven)
 # ---------------------------------------------------------------------------
 class TestDebugSnapshots:
     def test_request_snapshot_present_when_debug(self, monkeypatch):

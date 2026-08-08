@@ -21,7 +21,7 @@ Optional environment variables
 
 Run with::
 
-    set -a && source ~/.hermes/.env && set +a
+    export MINIMAX_CN_API_KEY=...
     python examples/06_real_minimax.py
 """
 from __future__ import annotations
@@ -51,8 +51,8 @@ def _check_env() -> None:
     ):
         print(
             "ERROR: MINIMAX_CN_API_KEY (or MINIMAX_API_KEY) is not set.\n"
-            "       Export it before running, e.g.\n"
-            "       set -a && source ~/.hermes/.env && set +a\n"
+            "       Export a key, then re-run:\n"
+            "       export MINIMAX_CN_API_KEY=...\n"
             "       python examples/06_real_minimax.py",
             file=sys.stderr,
         )
@@ -72,9 +72,7 @@ def _print_result(label: str, result, elapsed_ms: float) -> None:
     print(f"result        : {json.dumps(result.model_dump(), ensure_ascii=False, indent=2)}")
 
 
-# ---------------------------------------------------------------------------
-# 1. Sentiment classification — single-turn, simple JSON
-# ---------------------------------------------------------------------------
+# Sentiment classification
 @agentic_function(
     backend="minimax",
     output_schema={
@@ -95,9 +93,7 @@ def classify_sentiment(text: str) -> AgenticResult:
     """
 
 
-# ---------------------------------------------------------------------------
-# 2. Information extraction — multi-field, slightly trickier
-# ---------------------------------------------------------------------------
+# Information extraction
 @agentic_function(
     backend="minimax",
     output_schema={
@@ -121,9 +117,7 @@ def extract_deal(text: str) -> AgenticResult:
     """
 
 
-# ---------------------------------------------------------------------------
-# 3. Async — to prove the async path works against the same backend
-# ---------------------------------------------------------------------------
+# Async path
 @agentic_function(
     backend="minimax",
     output_schema={
@@ -186,7 +180,7 @@ def main() -> None:
     elapsed = (time.perf_counter() - t0) * 1000
     _print_result("async language detection", lang, elapsed)
 
-    print("\n✅ All three real LLM calls succeeded against the minimax backend.")
+    print("\nAll three real LLM calls succeeded against the minimax backend.")
 
 
 if __name__ == "__main__":

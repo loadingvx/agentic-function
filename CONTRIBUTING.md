@@ -1,9 +1,29 @@
 # Contributing
 
-🚧 即将到来 —— 项目进入实现阶段后，会在此发布贡献指南。
+Thanks for helping improve `agentic-function`.
 
-初步设想：
-- 代码风格：Ruff + Black 兼容格式
-- 测试：pytest，新功能必须带测试
-- Commit 规范：Conventional Commits
-- Prompt 变更：和代码同等对待，需要 review
+## Setup
+
+```bash
+pip install -e ".[dev,openai,anthropic]"
+# or, with uv:
+# uv sync --extra dev --extra openai --extra anthropic
+```
+
+## Checks
+
+```bash
+pytest tests/
+ruff check agentic_function tests examples
+```
+
+- New behavior needs tests under `tests/`.
+- Prefer Conventional Commits (`feat:`, `fix:`, `docs:`, …).
+- Prompt / schema changes that alter model behavior need review like code changes.
+- Do not commit secrets (API keys, local `.env` paths).
+
+## Pull requests
+
+1. Keep the change focused.
+2. Note how you verified it (commands above, or a specific example).
+3. Update `README.md` / `README.zh.md` when the public API or install steps change.

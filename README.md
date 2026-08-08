@@ -357,22 +357,28 @@ agentic-function/
 │   ├── utils/
 │   └── testing.py
 ├── tests/
-├── examples/
-└── docs/
+└── examples/
 ```
 
 ---
 
 ## Roadmap
 
-- [x] v0.1 — decorator + pydantic schema validation
-- [x] v0.2 — pluggable backends (Mock, OpenAI)
-- [x] v0.3 — function composition
-- [x] v0.4 — cache, cost, `mock_llm`
-- [x] v0.5 — async, tracing, tool export, Anthropic / MiniMax, budget / aggregator / diagnostics
-- [ ] v0.6 — Ollama adapter and richer streaming
-- [ ] v0.7 — streaming output public API
-- [ ] v1.0 — stable API and complete docs
+Current release: **0.0.1a2** (alpha). APIs may still change.
+
+**In tree today**
+
+- [x] Decorator API + pydantic / dict / `Literal` schemas
+- [x] Pluggable backends (Mock, OpenAI, Anthropic, MiniMax)
+- [x] Composition + tool export (`as_openai_tool` / `as_anthropic_tool`)
+- [x] Cache, cost estimates, `mock_llm` test helpers
+- [x] Async, tracing, budget / aggregator / diagnostics
+
+**Next**
+
+- [ ] Ollama adapter and richer streaming
+- [ ] Streaming output as a stable public API
+- [ ] 1.0 — stable API and fuller docs
 
 ---
 

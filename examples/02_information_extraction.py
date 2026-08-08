@@ -22,7 +22,6 @@ class ResumeInfo(BaseModel):
 
 
 def main() -> None:
-    # Mock backend with a realistic extraction result.
     set_default_backend(MockBackend())
     mock_llm(
         output={
@@ -33,11 +32,10 @@ def main() -> None:
         }
     )
 
-    # Schema is a Pydantic class — you get strict type checks and IDE help.
     @agentic_function(
         output_schema=ResumeInfo,
         temperature=0.0,
-        max_retries=3,           # auto-retry on schema mismatch / parse errors
+        max_retries=3,
     )
     def parse_resume(text: str) -> ResumeInfo:
         """Extract structured fields from a resume text block.
@@ -56,13 +54,11 @@ def main() -> None:
     Postgres, gRPC.
     """
     info = parse_resume(resume)
-    # ``info`` is a ``ResumeInfo`` instance (not just a dict).
     assert isinstance(info, ResumeInfo)
     print(f"name              : {info.name}")
     print(f"years_experience  : {info.years_experience}")
     print(f"skills            : {info.skills}")
     print(f"most_recent_role  : {info.most_recent_role}")
-    # Pydantic validation guarantees ``years_experience >= 0``.
 
 
 if __name__ == "__main__":

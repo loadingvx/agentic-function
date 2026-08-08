@@ -1,15 +1,21 @@
 # Examples
 
-> 🚧 即将到来 —— 框架第一个可用版本（v0.1）发布后，会在这里放置完整可运行示例。
+Runnable scripts under this directory. Examples `01`–`05` use `MockBackend` (no API key). Example `06` calls a live MiniMax backend.
 
-预期会覆盖的场景：
+```bash
+python examples/01_sentiment_classification.py
+python examples/02_information_extraction.py
+python examples/03_summarization.py
+python examples/04_intent_routing.py
+python examples/05_composition.py
+python examples/06_real_minimax.py   # requires MINIMAX_CN_API_KEY or MINIMAX_API_KEY
+```
 
-- **文本分类** —— 情感分析、意图识别
-- **信息提取** —— 从非结构化文本抽取结构化字段
-- **摘要** —— 长文 → 一句话
-- **评分** —— 内容质量、可读性
-- **改写 / 翻译** —— 风格转换
-- **路由决策** —— 用 LLM 替代规则引擎做条件分支
-- **嵌套组合** —— 一个 Agentic Function 调用另一个
-
-每个示例都会是单一文件、可直接 `python examples/xxx.py` 运行。
+| File | What it shows |
+| ---- | ------------- |
+| `01_sentiment_classification.py` | Decorator + schema, sync/async call, metrics |
+| `02_information_extraction.py` | Pydantic `BaseModel` as `output_schema` |
+| `03_summarization.py` | Few-shots, multi-field output, cost/latency |
+| `04_intent_routing.py` | Closed `Literal[...]` enum for routing |
+| `05_composition.py` | Chain two agentic functions; export as OpenAI tool |
+| `06_real_minimax.py` | Live MiniMax (Anthropic-compatible) end-to-end |
