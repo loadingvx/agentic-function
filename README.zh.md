@@ -219,40 +219,40 @@ print(snapshot(result))
 
 缓存键覆盖 `(model, schema, few_shots, prompt_hash)`。重试可用 `RetryPolicy(max_retries=..., base_delay=..., max_delay=...)` 限制次数与退避。
 
-`examples/06_real_minimax.py` 可对真实后端做一次联调（需配置 API key）。默认离线测试不访问网络；带 `@pytest.mark.live_llm` 的用例在配置了 key 时会打真实 MiniMax。
+`examples/06_real_minimax.py` 用于真实后端联调（需配置 API key）。
 
 ---
 
-## 错误与失败流程
+## 错误与重试
 
-调用成功时返回通过 schema 校验的结果。基础设施故障（限流、网络、鉴权）以及无法恢复的解析 / 校验失败**不会**伪造一份“看起来合法”的字段——库会抛异常，便于区分「模型真的答了」和「调用根本没完成」。
+调用成功时返回符合 `output_schema` 的结果。瞬时失败按 `RetryPolicy` 重试；全部尝试失败则抛出异常。
 
 ```
-调用 → 渲染 prompt → 查缓存?
-              │ miss
-              ▼
-           后端请求
-              │
-     ┌────────┴────────┐
-     │ 成功            │ BackendError / ParseError / ValidationError
-     ▼                 ▼
-  强制转换 + 校验     按 RetryPolicy 退避重试
-     │                 │
-     │ 通过            │ 重试用尽
-     ▼                 ▼
-  返回结果         抛出 RetryExhaustedError
+调用 → prompt → 查缓存
+                   │ miss
+                   ▼
+                后端请求
+                   │
+          ┌────────┴────────┐
+          │ 成功            │ BackendError / ParseError / ValidationError
+          ▼                 ▼
+     强制转换 + 校验     退避重试
+          │                 │
+          │ 通过            │ 重试用尽
+          ▼                 ▼
+       返回结果         RetryExhaustedError
 ```
 
-| 异常 | 何时出现 | 是否重试 |
-| ---- | -------- | -------- |
-| `BackendError` | 厂商 / 网络 / HTTP 失败（含 MiniMax **429**） | 是（在 `max_retries` 内） |
+| 异常 | 含义 | 是否重试 |
+| ---- | ---- | -------- |
+| `BackendError` | 厂商或传输层失败 | 是 |
 | `ParseError` | 响应不是可用 JSON | 是 |
-| `ValidationError` | JSON 不符合 `output_schema` | 是 |
-| `RetryExhaustedError` | 全部尝试失败 | —（最终抛出） |
-| `BudgetExceededError` | 成本 / 延迟 / token 预算触顶 | 否 |
-| `TimeoutError` | 超过请求超时 | 经后端包装后进入重试策略 |
+| `ValidationError` | JSON 不符合 schema | 是 |
+| `RetryExhaustedError` | 全部尝试失败 | 否（终止） |
+| `BudgetExceededError` | 超出配置预算 | 否 |
+| `TimeoutError` | 请求超时 | 按重试策略 |
 
-自定义异常均继承 `AgenticFunctionError`。重试用尽后可检查包装异常：
+库内异常均继承 `AgenticFunctionError`。重试用尽时，`RetryExhaustedError` 提供 `last_exception`、`metrics`、`attempt_errors`，便于日志或上层处理：
 
 ```python
 from agentic_function import RetryExhaustedError
@@ -260,24 +260,20 @@ from agentic_function import RetryExhaustedError
 try:
     result = classify(text)
 except RetryExhaustedError as exc:
-    # exc.error_category  → 429 时多为 "backend"
-    # exc.last_exception  → 底层 BackendError / ParseError / …
-    # exc.metrics         → attempts、retries、attempt_errors、timings
-    # exc.attempt_errors  → 每次失败历史，便于评估 / 打日志
+    log.error("classify failed: %s", exc.error_category, extra={
+        "attempts": exc.attempts,
+        "cause": exc.last_exception,
+    })
     raise
 ```
 
-**设计选择：** 限流等故障**不会**被转换成默认字段值（例如 `label="neutral"`）。静默默认值会看起来像模型真的判了结果。若产品需要降级答案，应在业务层 `catch` 后显式给出 fallback。
-
-可用 `max_retries` / `RetryPolicy(initial_delay=..., max_delay=...)` 调节韧性。对 MiniMax Token Plan 等易 429 的账号，突发负载下宜加大退避。
+通过 `max_retries` 或 `retry_policy=RetryPolicy(...)` 控制重试。业务方可捕获 `RetryExhaustedError`（或更具体的原因）并自行降级；库本身不会在失败时填入默认 schema 字段。
 
 ---
 
-## 安全说明
+## 凭证配置
 
-- API key 从环境变量（或后端构造参数）读取，**不会**经 `configure()` 写入全局配置。
-- Backend 的 `repr()` 会脱敏 `api_key`；debug 快照与 `BackendError` 文案会清洗密钥形态字符串。
-- 不要把凭证放进仓库文件或 `GlobalConfig.extra`。
+通过环境变量设置厂商密钥（如 `OPENAI_API_KEY`、`ANTHROPIC_API_KEY`、`MINIMAX_CN_API_KEY`），或在构造后端时传入。勿将密钥写入源码，也不要通过 `configure()` 传递密钥。
 
 ---
 
@@ -306,18 +302,12 @@ assert len(bag) == 2
 也可使用 `MockBackend`，或 patch `openai` / `anthropic` 客户端验证请求参数（见 `tests/test_anthropic_backend.py`）。
 
 ```bash
-# 离线（默认）
-pytest tests/ -m "not live_llm"
-
-# 可选：真实 MiniMax 端到端（需 MINIMAX_CN_API_KEY 或 MINIMAX_API_KEY）
-pytest tests/ -m live_llm -v
-
-# 放慢 live 调用，降低 429（用例间隔 / 同用例内间隔，单位秒）
-AGENTIC_LIVE_LLM_PACE=8 AGENTIC_LIVE_CALL_GAP=5 \
-  pytest tests/ -m live_llm -v
-
+pytest tests/ -m "not live_llm"          # 离线
+pytest tests/ -m live_llm -v             # 真实 MiniMax（需 API key）
 pytest --cov=agentic_function
 ```
+
+Live 测试可通过 `AGENTIC_LIVE_LLM_PACE`、`AGENTIC_LIVE_CALL_GAP`（秒）控制请求间隔。
 
 分层隔离方式：
 
